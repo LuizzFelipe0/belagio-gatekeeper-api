@@ -54,4 +54,3 @@ Content-Type: application/json
 ```
 
 The response includes the generated `code` once. The app sends that code, its known `app_slug`, and a stable random `device_id` to `/licenses/redeem`; later checks use the same fields at `/licenses/validate`. Generate and persist the device identifier in the app's local data directory so restarts keep the same activation.
-
