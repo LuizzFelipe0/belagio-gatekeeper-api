@@ -1,4 +1,4 @@
-"""Create app catalog and license tables."""
+"""Create the initial simplified app and license schema."""
 
 from collections.abc import Sequence
 
@@ -22,9 +22,6 @@ def upgrade() -> None:
         sa.Column(
             "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
         ),
-        sa.Column(
-            "updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
-        ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("slug"),
     )
@@ -35,19 +32,15 @@ def upgrade() -> None:
         sa.Column("code_hash", sa.String(length=64), nullable=False),
         sa.Column("code_hint", sa.String(length=8), nullable=False),
         sa.Column("term", sa.String(length=12), nullable=False),
-        sa.Column("state", sa.String(length=8), nullable=False),
         sa.Column("device_hash", sa.String(length=64), nullable=True),
         sa.Column("notes", sa.String(length=500), nullable=True),
-        sa.Column("replacement_for_id", sa.Uuid(), nullable=True),
         sa.Column(
             "issued_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
         ),
         sa.Column("redeemed_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("canceled_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("cancellation_reason", sa.String(length=500), nullable=True),
         sa.ForeignKeyConstraint(["app_id"], ["apps.id"], ondelete="RESTRICT"),
-        sa.ForeignKeyConstraint(["replacement_for_id"], ["licenses.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("code_hash"),
     )

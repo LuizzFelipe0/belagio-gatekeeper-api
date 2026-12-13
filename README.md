@@ -4,21 +4,75 @@ FastAPI service for manually issuing app licenses, activating one device per lic
 
 ## Run locally
 
-Requirements: Python 3.11 or newer, `uv`, Docker Compose, and OpenSSL.
+Requirement: `uv`.
 
-1. Copy `.env.example` to `.env`.
-2. Set `ADMIN_TOKEN` to a long random value. Keep it private.
-3. Generate an Ed25519 key with `openssl genpkey -algorithm Ed25519 -out license-signing-key.pem`, then export its public key with `openssl pkey -in license-signing-key.pem -pubout -out license-signing-public.pem`. Put the private PEM contents in `LICENSE_SIGNING_PRIVATE_KEY` as a quoted value with newlines written as `\n`. Keep the private key outside Git and the client apps; embed only the public key in each app to verify offline tokens.
-4. Start PostgreSQL and prepare the environment:
+1. Open PowerShell in the repository folder and confirm `uv --version` works.
+2. Start the API:
 
    ```powershell
-   docker compose up -d postgres
-   uv sync
-   uv run alembic upgrade head
-   uv run uvicorn belagio_gatekeeper_api.main:app --reload
+   uv run python scripts/run_local.py
    ```
 
-The API runs at `http://127.0.0.1:8000`; interactive documentation is at `/docs`.
+On the first run, the command asks for a database URL. Press Enter to use local SQLite, or provide a supported SQLAlchemy database URL. It creates `.env` with an admin token and signing keys, then applies any pending Alembic migrations. On later runs, it keeps `.env` and the keys unchanged, checks for pending migrations, and starts the API. Configure `.env` manually if you need to change the database URL later.
+
+The local SQLite database is `belagio_gatekeeper.db` and is ignored by Git. The API runs at `http://127.0.0.1:8000`; interactive documentation is at `/docs`. Keep `.env` private. On Render, set the same values as environment secrets and run migrations as part of deployment rather than using the local development launcher.
+
+## Test with Bruno
+
+This walkthrough uses the Bruno desktop app. Start the API with the command above and leave its terminal running.
+
+1. In Bruno, create a collection named `Belagio Gatekeeper API` and an environment named `Local`.
+2. Add these environment variables to `Local`:
+
+   | Variable | Value |
+   | --- | --- |
+   | `baseUrl` | `http://127.0.0.1:8000` |
+   | `adminToken` | The `ADMIN_TOKEN` value from `.env` |
+
+3. Create a `GET` request to `{{baseUrl}}/health` and send it. The response should be `{"status":"ok"}`.
+4. Create a `POST` request to `{{baseUrl}}/admin/apps`. In **Auth**, choose **Bearer Token** and enter `{{adminToken}}`. In **Body**, choose JSON and send:
+
+   ```json
+   {
+     "slug": "disk-ressurect",
+     "name": "Disk Ressurect",
+     "description": "Belagio data recovery application"
+   }
+   ```
+
+   Save the returned `id` and `slug`; they are needed to issue a license. If you already created this slug, use `GET {{baseUrl}}/admin/apps` with the same bearer token and copy the existing values.
+
+5. Create a `POST` request to `{{baseUrl}}/admin/licenses`, again using Bearer Token `{{adminToken}}`. Send this JSON, replacing `<APP_ID>` with the app UUID:
+
+   ```json
+   {
+     "app_id": "<APP_ID>",
+     "term": "3_months",
+     "notes": "Bruno manual test"
+   }
+   ```
+
+   The response contains `id` and `code`. Save both: the code is shown only when the license is issued. Accepted terms are `1_month`, `3_months`, `6_months`, `12_months`, and `lifetime`.
+
+6. Create a `POST` request to `{{baseUrl}}/licenses/redeem`. It does not need admin authentication. Send:
+
+   ```json
+   {
+     "code": "<LICENSE_CODE>",
+     "app_slug": "disk-ressurect",
+     "device_id": "bruno-device-001"
+   }
+   ```
+
+   A valid response contains an offline token and the license expiration. Keep using the same `device_id` for this license.
+
+7. Create a `POST` request to `{{baseUrl}}/licenses/validate` with the same JSON. It should return `"valid": true`. Try a different device ID to see the single-device restriction.
+
+Admin calls use the header `Authorization: Bearer <ADMIN_TOKEN>`. To cancel the license, send `POST {{baseUrl}}/admin/licenses/<LICENSE_ID>/cancel` with that header and JSON `{"reason":"Manual replacement"}`. You can list apps and licenses with `GET {{baseUrl}}/admin/apps` and `GET {{baseUrl}}/admin/licenses`.
+
+The Python names follow the MWU structure using Python conventions: classes use `PascalCase`, while functions, methods, and variables use `snake_case` (for example, MWU's `getAll` becomes `get_all`). FastAPI route handlers serve as the controller layer; services and repositories keep their responsibilities separate.
+
+`DATABASE_URL` selects the SQL database. SQLite is the current local default. PostgreSQL URLs use the bundled Psycopg driver, so a Supabase PostgreSQL connection URL can be supplied during first-run setup or through the Render environment. A document database such as Firebase/Firestore needs a separate repository adapter; it is not a drop-in URL change.
 
 ## License lifecycle
 
@@ -27,7 +81,7 @@ The API runs at `http://127.0.0.1:8000`; interactive documentation is at `/docs`
 - The client redeems the code at `POST /licenses/redeem`. Redemption starts the term and binds the license to the submitted app and device identifier. A license allows one device.
 - Terms are 1, 3, 6, or 12 calendar months, or lifetime. Month-end dates clamp to the last day in the target month. Lifetime licenses have no expiration.
 - Clients validate online at first activation, then refresh about every 7 days. A signed Ed25519 token can authorize up to 14 offline days, capped by the license expiration. Cancellation takes effect on the next online validation; a device already offline can continue until its token expires.
-- If the customer loses a code or replaces a device, operators cancel the old license and issue a replacement. `replacement_for_id` records the relation; it does not cancel the old license automatically.
+- If the customer loses a code or replaces a device, operators cancel the old license and issue a replacement. Add a note to the replacement if you need to record the reason; replacement does not happen automatically.
 
 ## Routes
 

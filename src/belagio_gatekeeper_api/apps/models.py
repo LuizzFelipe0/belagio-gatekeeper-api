@@ -4,10 +4,10 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, DateTime, String, Uuid, func
+from sqlalchemy import Boolean, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from belagio_gatekeeper_api.database import Base
+from belagio_gatekeeper_api.database import Base, UTCDateTime
 
 if TYPE_CHECKING:
     from belagio_gatekeeper_api.licenses.models import License
@@ -21,9 +21,6 @@ class App(Base):
     name: Mapped[str] = mapped_column(String(160))
     description: Mapped[str | None] = mapped_column(String(500), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), server_default=func.now())
 
     licenses: Mapped[list["License"]] = relationship(back_populates="app")

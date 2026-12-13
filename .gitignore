@@ -6,6 +6,9 @@ __pycache__/
 build/
 dist/
 .env
+*.db
+*.sqlite
+*.sqlite3
 .ruff_cache/
 .mypy_cache/
 .pytest_cache/

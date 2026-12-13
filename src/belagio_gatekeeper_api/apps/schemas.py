@@ -27,4 +27,3 @@ class AppRead(BaseModel):
     description: str | None
     is_active: bool
     created_at: datetime
-    updated_at: datetime

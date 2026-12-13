@@ -2,7 +2,6 @@
 
 import hashlib
 import secrets
-from calendar import monthrange
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -17,7 +16,7 @@ from belagio_gatekeeper_api.exceptions import (
     InvalidLicenseError,
     ResourceNotFoundError,
 )
-from belagio_gatekeeper_api.licenses.models import License, LicenseState, LicenseTerm
+from belagio_gatekeeper_api.licenses.models import License, LicenseState
 from belagio_gatekeeper_api.licenses.repository import LicenseRepository
 from belagio_gatekeeper_api.licenses.schemas import (
     LicenseEntitlement,
@@ -25,12 +24,6 @@ from belagio_gatekeeper_api.licenses.schemas import (
     ValidationReason,
 )
 
-_MONTHS_BY_TERM = {
-    LicenseTerm.ONE_MONTH: 1,
-    LicenseTerm.THREE_MONTHS: 3,
-    LicenseTerm.SIX_MONTHS: 6,
-    LicenseTerm.TWELVE_MONTHS: 12,
-}
 _OFFLINE_GRACE = timedelta(days=14)
 _REFRESH_INTERVAL = timedelta(days=7)
 
@@ -52,14 +45,6 @@ def _generate_code() -> str:
     return "BGK-" + "-".join(raw[index : index + 4] for index in range(0, len(raw), 4))
 
 
-def _add_calendar_months(value: datetime, months: int) -> datetime:
-    month_index = value.month - 1 + months
-    year = value.year + month_index // 12
-    month = month_index % 12 + 1
-    day = min(value.day, monthrange(year, month)[1])
-    return value.replace(year=year, month=month, day=day)
-
-
 class LicenseService:
     def __init__(self, session: Session) -> None:
         self.session = session
@@ -75,12 +60,6 @@ class LicenseService:
             raise ResourceNotFoundError("App not found")
         if not app.is_active:
             raise ConflictError("Cannot issue a license for an inactive app")
-        if (
-            data.replacement_for_id is not None
-            and self.repository.get(data.replacement_for_id) is None
-        ):
-            raise ResourceNotFoundError("License being replaced was not found")
-
         code = _generate_code()
         license = License(
             app_id=data.app_id,
@@ -88,7 +67,6 @@ class LicenseService:
             code_hint=code[-4:],
             term=data.term,
             notes=data.notes,
-            replacement_for_id=data.replacement_for_id,
         )
         self.repository.add(license)
         self.session.commit()
@@ -99,7 +77,6 @@ class LicenseService:
         license = self._get_license(license_id)
         if license.state == LicenseState.CANCELED:
             raise ConflictError("License is already canceled")
-        license.state = LicenseState.CANCELED
         license.canceled_at = datetime.now(UTC)
         license.cancellation_reason = reason
         self.session.commit()
@@ -119,11 +96,8 @@ class LicenseService:
         fingerprint = _device_hash(device_id)
         now = datetime.now(UTC)
         if license.state == LicenseState.ISSUED:
-            license.state = LicenseState.ACTIVE
             license.device_hash = fingerprint
             license.redeemed_at = now
-            months = _MONTHS_BY_TERM.get(license.term)
-            license.expires_at = _add_calendar_months(now, months) if months is not None else None
             self.session.commit()
             self.session.refresh(license)
         elif license.device_hash != fingerprint:
@@ -173,7 +147,7 @@ class LicenseService:
                 "iat": now,
                 "exp": offline_until,
             },
-            get_settings().license_signing_private_key.replace("\\n", "\n"),
+            get_settings().read_license_signing_private_key(),
             algorithm="EdDSA",
         )
         return LicenseEntitlement(
