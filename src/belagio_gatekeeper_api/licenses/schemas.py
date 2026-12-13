@@ -13,7 +13,6 @@ class LicenseIssue(BaseModel):
     app_id: UUID
     term: LicenseTerm
     notes: str | None = Field(default=None, max_length=500)
-    replacement_for_id: UUID | None = None
 
 
 class LicenseCancel(BaseModel):
